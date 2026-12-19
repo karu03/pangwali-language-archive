@@ -1,7 +1,11 @@
 package org.pangwali.preservation.ui.screens.home
 
+import android.os.StatFs
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import org.pangwali.preservation.data.db.DatasetCategory
+import org.pangwali.preservation.data.db.RecordingType
+import org.pangwali.preservation.data.repository.PromptRepository
 import org.pangwali.preservation.data.repository.RecordingRepository
 import org.pangwali.preservation.data.repository.SpeakerRepository
 import org.pangwali.preservation.data.settings.SettingsRepository
@@ -10,28 +14,38 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import java.io.File
 
 data class SpeakerSummary(
-    val id: String,
+    val uuid: String,
+    val code: String,
     val name: String?,
     val durationMs: Long
 )
+
+data class DataHealth(
+    val total: Int,
+    val storageAvailableGb: Double
+    )
 
 data class HomeUiState(
     val speakerCount: Int = 0,
     val recordingCount: Int = 0,
     val totalDurationMs: Long = 0,
+    val health: DataHealth? = null,
+    val isAutoSaveEnabled: Boolean = true,
+    val isOnline: Boolean = false,
     val hindiPromptProgress: Float = 0f,
     val naturalSpeechProgress: Float = 0f,
-    val recentSpeakers: List<SpeakerSummary> = emptyList(),
-    val isAutoSaveEnabled: Boolean = true,
-    val isOnline: Boolean = false
+    val recentSpeakers: List<SpeakerSummary> = emptyList()
 )
 
 class HomeViewModel(
     private val speakerRepository: SpeakerRepository,
     private val recordingRepository: RecordingRepository,
-    private val settingsRepository: SettingsRepository
+    private val promptRepository: PromptRepository,
+    private val settingsRepository: SettingsRepository,
+    private val cacheDir: File
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -43,32 +57,49 @@ class HomeViewModel(
                 speakerRepository.allSpeakers,
                 recordingRepository.allRecordings,
                 recordingRepository.getTotalDurationMs(),
+                promptRepository.allPrompts,
                 settingsRepository.isAutoSaveEnabled
-            ) { speakers, recordings, totalDuration, autoSave ->
-                val promptCount = recordings.count { it.category == org.pangwali.preservation.data.db.DatasetCategory.HINDI_PROMPT_RESPONSE || it.category == org.pangwali.preservation.data.db.DatasetCategory.FULL_ELICITATION }
-                val naturalCount = recordings.count { 
-                    it.category == org.pangwali.preservation.data.db.DatasetCategory.STORYTELLING || 
-                    it.category == org.pangwali.preservation.data.db.DatasetCategory.RAW_CONVERSATION 
-                }
+            ) { speakers, recordings, totalDuration, prompts, autoSave ->
                 
-                val recentSpeakers = speakers.take(3).map { speaker ->
-                    val speakerRecordings = recordings.filter { it.speakerId == speaker.id }
-                    SpeakerSummary(
-                        id = speaker.id,
-                        name = speaker.name,
-                        durationMs = speakerRecordings.sumOf { it.durationMs }
-                    )
+                // Calculate Progress
+                val promptCount = prompts.size
+                // P0: Hindi Prompt (Mapping: RecordingType.PROMPT)
+                val hindiCount = recordings.count { it.recordingType == RecordingType.PROMPT }
+                val hindiProgress = if (promptCount > 0) hindiCount.toFloat() / promptCount else 0f
+                
+                // P1: Natural Speech (Mapping: RecordingType.RAW)
+                val naturalCount = recordings.count { it.recordingType == RecordingType.RAW }
+                val naturalProgress = (naturalCount.toFloat() / 50f).coerceAtMost(1f)
+                
+                // Recent Speakers
+                val recentSpeakerUuuids = recordings
+                    .sortedByDescending { it.createdAt }
+                    .map { it.speakerUuid }
+                    .distinct()
+                    .take(5)
+                
+                val recentSpeakers = recentSpeakerUuuids.mapNotNull { uuid ->
+                    val speaker = speakers.find { it.uuid == uuid }
+                    if (speaker != null) {
+                        SpeakerSummary(
+                            uuid = speaker.uuid,
+                            code = speaker.speakerCode,
+                            name = speaker.name,
+                            durationMs = recordings.filter { it.speakerUuid == uuid }.sumOf { it.durationMs ?: 0L }
+                        )
+                    } else null
                 }
                 
                 HomeUiState(
                     speakerCount = speakers.size,
                     recordingCount = recordings.size,
                     totalDurationMs = totalDuration ?: 0L,
-                    hindiPromptProgress = if (recordings.isNotEmpty()) promptCount.toFloat() / recordings.size else 0f,
-                    naturalSpeechProgress = if (recordings.isNotEmpty()) naturalCount.toFloat() / recordings.size else 0f,
-                    recentSpeakers = recentSpeakers,
+                    health = null,
                     isAutoSaveEnabled = autoSave,
-                    isOnline = true
+                    isOnline = false,
+                    hindiPromptProgress = hindiProgress,
+                    naturalSpeechProgress = naturalProgress,
+                    recentSpeakers = recentSpeakers
                 )
             }.collect {
                 _uiState.value = it

@@ -11,18 +11,18 @@ class PromptRepository(private val promptDao: PromptDao) {
         promptDao.insertPrompt(prompt)
     }
 
-    suspend fun getPromptById(id: String): PromptEntity? {
-        return promptDao.getPromptById(id)
+    suspend fun getPromptByUuid(uuid: String): PromptEntity? {
+        return promptDao.getPromptByUuid(uuid)
     }
     
     // Default research prompts
     suspend fun seedDefaultPrompts() {
         val defaults = listOf(
-            PromptEntity("PRM_001", "तुम कहाँ जा रहे हो?", "Conversation", "Greeting", "तूँ काईं गोता असां?", "ACTIVE"),
-            PromptEntity("PRM_002", "मैं खाना खा रहा हूँ।", "Daily Life", "Action", "मीं खाणा खादा असां।", "ACTIVE"),
-            PromptEntity("PRM_003", "आपका नाम क्या है?", "Information", "Intro", "तेरा नां के असा?", "ACTIVE"),
-            PromptEntity("PRM_004", "कल बारिश हुई थी।", "Weather", "Past", "काल झड़ी लगी थी।", "ACTIVE"),
-            PromptEntity("PRM_005", "यह रास्ता कहाँ जाता है?", "Direction", "Travel", "यो पेड़ा काईं गोता?", "ACTIVE")
+            PromptEntity(text = "तुम कहाँ जा रहे हो?", category = "Conversation", topic = "Greeting", expectedSachConcept = "तूँ काईं गोता असां?"),
+            PromptEntity(text = "मैं खाना खा रहा हूँ।", category = "Daily Life", topic = "Action", expectedSachConcept = "मीं खाणा खादा असां।"),
+            PromptEntity(text = "आपका नाम क्या है?", category = "Information", topic = "Intro", expectedSachConcept = "तेरा नां के असा?"),
+            PromptEntity(text = "कल बारिश हुई थी।", category = "Weather", topic = "Past", expectedSachConcept = "काल झड़ी लगी थी।"),
+            PromptEntity(text = "यह रास्ता कहाँ जाता है?", category = "Direction", topic = "Travel", expectedSachConcept = "यो पेड़ा काईं गोता?")
         )
         defaults.forEach { promptDao.insertPrompt(it) }
     }

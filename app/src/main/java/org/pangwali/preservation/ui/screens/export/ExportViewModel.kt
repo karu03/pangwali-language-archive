@@ -1,29 +1,31 @@
 package org.pangwali.preservation.ui.screens.export
 
+import android.content.ContentResolver
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import org.pangwali.preservation.data.repository.RecordingRepository
-import org.pangwali.preservation.data.repository.SpeakerRepository
+import org.pangwali.preservation.data.db.*
+import org.pangwali.preservation.data.repository.*
 import org.pangwali.preservation.utils.ExportFormats
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.BufferedOutputStream
 import java.io.File
-import java.io.FileOutputStream
+import java.io.FileInputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.io.FileInputStream
-
-import android.os.Environment
-import java.text.SimpleDateFormat
-import java.util.*
 
 class ExportViewModel(
     private val speakerRepository: SpeakerRepository,
     private val recordingRepository: RecordingRepository,
-    private val exportDir: File
+    private val contributorRepository: ContributorRepository,
+    private val sessionRepository: SessionRepository,
+    private val consentRepository: ConsentRepository,
+    private val markerRepository: MarkerRepository
 ) : ViewModel() {
 
     private val _isExporting = MutableStateFlow(false)
@@ -32,69 +34,84 @@ class ExportViewModel(
     private val _exportStatus = MutableStateFlow<String?>(null)
     val exportStatus = _exportStatus.asStateFlow()
 
-    fun generateExport() {
+    fun generateExport(destination: Uri, contentResolver: ContentResolver) {
+        if (_isExporting.value) return
         viewModelScope.launch {
             _isExporting.value = true
-            _exportStatus.value = "Starting export..."
+            _exportStatus.value = "Preparing your export..."
             try {
-                // Try to use public Downloads folder if available
-                val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                val targetDir = if (downloadsDir.exists()) downloadsDir else exportDir
-                
-                if (!targetDir.exists()) {
-                    targetDir.mkdirs()
-                }
-                
-                val speakers = speakerRepository.allSpeakers.first()
-                val recordings = recordingRepository.allRecordings.first()
-                
-                val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.getDefault()).format(Date())
-                val zipFile = File(targetDir, "Pangwali_Dataset_$timestamp.zip")
-                
-                _exportStatus.value = "Preparing ${zipFile.name}..."
-                
-                val addedEntries = HashSet<String>()
-                
-                ZipOutputStream(FileOutputStream(zipFile)).use { zipOut ->
-                    // Master Dataset
-                    _exportStatus.value = "Writing Master Dataset..."
-                    val masterCsvName = "Pangwali_Master_Dataset.csv"
-                    addToZip(zipOut, masterCsvName, ExportFormats.generateMasterDatasetCsv(recordings, speakers).toByteArray())
-                    addedEntries.add(masterCsvName)
-                    
-                    // Metadata JSON
-                    _exportStatus.value = "Writing Metadata JSON..."
-                    val metadataJsonName = "metadata.json"
-                    addToZip(zipOut, metadataJsonName, ExportFormats.generateCompleteMetadataJson(recordings, speakers).toByteArray())
-                    addedEntries.add(metadataJsonName)
-                    
-                    // Manifests
-                    addToZip(zipOut, "manifest.csv", ExportFormats.generateManifestCsv(recordings).toByteArray())
-                    addToZip(zipOut, "speakers.json", ExportFormats.generateSpeakerJson(speakers).toByteArray())
-                    
-                    // Audio Files
-                    recordings.forEachIndexed { index, rec ->
-                        val audioFile = File(rec.audioPath)
-                        val entryName = "audio/${audioFile.name}"
-                        
-                        if (audioFile.exists() && !addedEntries.contains(entryName)) {
-                            _exportStatus.value = "Adding audio ${index + 1}/${recordings.size}..."
-                            val entry = ZipEntry(entryName)
-                            zipOut.putNextEntry(entry)
-                            FileInputStream(audioFile).use { input ->
-                                input.copyTo(zipOut)
-                            }
-                            zipOut.closeEntry()
-                            addedEntries.add(entryName)
+                withContext(Dispatchers.IO) {
+                    val speakers = speakerRepository.allSpeakers.first()
+                    val recordings = recordingRepository.allRecordings.first()
+                    val contributors = contributorRepository.allContributors.first()
+                    val sessions = sessionRepository.allSessions.first()
+                    val consents = consentRepository.allConsents.first()
+                    val markers = markerRepository.allMarkers.first()
+                    val addedEntries = HashSet<String>()
+                    val output = contentResolver.openOutputStream(destination, "w")
+                        ?: error("Android could not open the selected save location.")
+
+                    ZipOutputStream(BufferedOutputStream(output)).use { zipOut ->
+                        _exportStatus.value = "Writing research metadata..."
+                        val masterData = ExportFormats.generateMasterDatasetCsv(recordings, speakers, sessions, contributors, consents).toByteArray(Charsets.UTF_8)
+                        addToZip(zipOut, "MASTER_DATA.csv", masterData)
+                        addToZip(zipOut, "METADATA.csv", masterData)
+                        addToZip(zipOut, "contributors.csv", ExportFormats.generateContributorCsv(contributors).toByteArray(Charsets.UTF_8))
+                        addToZip(zipOut, "speakers.csv", ExportFormats.generateSpeakerCsv(speakers).toByteArray(Charsets.UTF_8))
+                        addToZip(zipOut, "markers.csv", ExportFormats.generateMarkerCsv(markers).toByteArray(Charsets.UTF_8))
+                        addToZip(
+                            zipOut,
+                            "metadata_complete.json",
+                            ExportFormats.generateCompleteMetadataJson(recordings, speakers, sessions, contributors, consents, markers).toByteArray(Charsets.UTF_8)
+                        )
+
+                        val rawRecordings = recordings.filter { it.recordingType == RecordingType.RAW && it.audioPath != null }
+                        val promptedRecordings = recordings.filter { it.recordingType == RecordingType.PROMPT && it.audioPath != null }
+                        val transcribedRecordings = recordings.filter { it.recordingType == RecordingType.TRANSCRIBED && it.audioPath != null }
+
+                        if (rawRecordings.isNotEmpty()) {
+                            addToZip(zipOut, "AUDIO/RAW/manifest.csv", ExportFormats.generateManifestCsv(rawRecordings).toByteArray(Charsets.UTF_8))
+                            addAudioFilesToZip(zipOut, rawRecordings, "AUDIO/RAW/", addedEntries)
+                        }
+                        if (promptedRecordings.isNotEmpty()) {
+                            addToZip(zipOut, "AUDIO/PROMPT/manifest.csv", ExportFormats.generateManifestCsv(promptedRecordings).toByteArray(Charsets.UTF_8))
+                            addAudioFilesToZip(zipOut, promptedRecordings, "AUDIO/PROMPT/", addedEntries)
+                        }
+                        if (transcribedRecordings.isNotEmpty()) {
+                            addToZip(zipOut, "AUDIO/TRANSCRIBED/manifest.csv", ExportFormats.generateManifestCsv(transcribedRecordings).toByteArray(Charsets.UTF_8))
+                            addAudioFilesToZip(zipOut, transcribedRecordings, "AUDIO/TRANSCRIBED/", addedEntries)
                         }
                     }
                 }
-                _exportStatus.value = "Success! Saved to:\n${zipFile.absolutePath}"
+                _exportStatus.value = "Export complete. The archive was saved to the location you selected."
             } catch (e: Exception) {
-                e.printStackTrace()
-                _exportStatus.value = "Export failed: ${e.message}"
+                _exportStatus.value = "Export failed: ${e.message ?: "The selected location could not be written."}"
             } finally {
                 _isExporting.value = false
+            }
+        }
+    }
+
+    private fun addAudioFilesToZip(
+        zipOut: ZipOutputStream, 
+        recordings: List<RecordingEntity>, 
+        prefix: String,
+        addedEntries: MutableSet<String>
+    ) {
+        recordings.forEachIndexed { index, rec ->
+            val path = rec.audioPath ?: return@forEachIndexed
+            val audioFile = File(path)
+            val entryName = "$prefix${audioFile.name}"
+            
+            if (audioFile.exists() && !addedEntries.contains(entryName)) {
+                _exportStatus.value = "Adding audio to $prefix ${index + 1}/${recordings.size}..."
+                val entry = ZipEntry(entryName)
+                zipOut.putNextEntry(entry)
+                FileInputStream(audioFile).use { input ->
+                    input.copyTo(zipOut)
+                }
+                zipOut.closeEntry()
+                addedEntries.add(entryName)
             }
         }
     }

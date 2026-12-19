@@ -10,11 +10,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "org.pangwali.preservation"
+        applicationId = "org.pangwali.preservation.v3"
         minSdk = 29 // Android 10
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "3.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -24,8 +24,10 @@ android {
 
     buildTypes {
         debug {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // Keep test data isolated from any existing fieldwork installation.
+            applicationIdSuffix = ".debug"
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -73,6 +75,8 @@ dependencies {
     
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
+    implementation(libs.documentfile)
     implementation(libs.gson)
     ksp(libs.room.compiler)
 }
+

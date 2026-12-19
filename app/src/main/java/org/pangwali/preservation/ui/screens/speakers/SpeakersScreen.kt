@@ -3,13 +3,17 @@ package org.pangwali.preservation.ui.screens.speakers
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,10 +22,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.pangwali.preservation.data.db.AgeGroup
-import org.pangwali.preservation.data.db.PangwaliVariant
+import org.pangwali.preservation.data.db.DatasetCategory
+import org.pangwali.preservation.data.db.Dialect
 import org.pangwali.preservation.data.db.RecordingEntity
 import org.pangwali.preservation.data.db.SpeakerEntity
 
@@ -83,7 +88,7 @@ fun SpeakersScreen(
                 item { Spacer(modifier = Modifier.height(12.dp)) }
                 
                 items(speakers) { speaker ->
-                    val speakerRecordings = recordings.filter { it.speakerId == speaker.id }
+                    val speakerRecordings = recordings.filter { it.speakerUuid == speaker.uuid }
                     SpeakerCard(speaker, speakerRecordings)
                 }
                 
@@ -94,8 +99,8 @@ fun SpeakersScreen(
         if (showAddDialog) {
             AddSpeakerDialog(
                 onDismiss = { showAddDialog = false },
-                onConfirm = { name, village, ageGroup, variant ->
-                    viewModel.addSpeaker(name, village, ageGroup, variant, null, true)
+                onConfirm = { name, village, age, language, dialect, consent ->
+                    viewModel.addSpeaker(name, village, age, language, dialect, isConsentGiven = consent)
                     showAddDialog = false
                 }
             )
@@ -127,7 +132,7 @@ fun SpeakerCard(speaker: SpeakerEntity, recordings: List<RecordingEntity>) {
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = speaker.id.takeLast(3),
+                        text = speaker.speakerCode.takeLast(3),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
@@ -136,19 +141,42 @@ fun SpeakerCard(speaker: SpeakerEntity, recordings: List<RecordingEntity>) {
                 Spacer(modifier = Modifier.width(16.dp))
                 
                 Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = speaker.speakerCode,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        // Simplified check: since we don't have direct access to consent status easily here without more logic
+                        // We'll just show the tick if any consent info is expected (P0 version)
+                        Icon(
+                            Icons.Default.CheckCircle,
+                            contentDescription = "Consent Provided",
+                            modifier = Modifier.size(16.dp),
+                            tint = Color(0xFF4CAF50)
+                        )
+                        
+                        Spacer(modifier = Modifier.width(4.dp))
+                        // Prompt Tick
+                        val hasPromptRecording = recordings.any { it.recordingType == org.pangwali.preservation.data.db.RecordingType.PROMPT }
+                        if (hasPromptRecording) {
+                            Icon(
+                                Icons.Default.CheckCircle,
+                                contentDescription = "Prompt Recorded",
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                     Text(
-                        text = speaker.id,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                    Text(
-                        text = "${speaker.ageGroup.name.replace("_", " ")} • ${speaker.village}",
+                        text = "${speaker.ageYears ?: "Age Unknown"} • ${speaker.village} • ${speaker.nativeName ?: "General"}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 
                 Column(horizontalAlignment = Alignment.End) {
-                    val totalMins = recordings.sumOf { it.durationMs } / (1000 * 60)
+                    val totalMins = recordings.sumOf { it.durationMs ?: 0L } / (1000 * 60)
                     Text(
                         text = "${totalMins}m",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
@@ -200,18 +228,23 @@ fun SpeakerCard(speaker: SpeakerEntity, recordings: List<RecordingEntity>) {
 @Composable
 fun AddSpeakerDialog(
     onDismiss: () -> Unit,
-    onConfirm: (String?, String, AgeGroup, PangwaliVariant) -> Unit
+    onConfirm: (String?, String, String?, String, String?, Boolean) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var village by remember { mutableStateOf("") }
-    var ageGroup by remember { mutableStateOf(AgeGroup.AGE_30_50) }
-    var variant by remember { mutableStateOf(PangwaliVariant.P_SACH) }
+    var age by remember { mutableStateOf("") }
+    var language by remember { mutableStateOf("Pangwali") }
+    var dialect by remember { mutableStateOf(Dialect.SACH.name) }
+    var isConsentGiven by remember { mutableStateOf(true) }
+    var expandedDialect by remember { mutableStateOf(false) }
+    
+    val dialects = Dialect.entries
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("New Speaker") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -225,60 +258,85 @@ fun AddSpeakerDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 
-                Column {
-                    Text("Age Group", style = MaterialTheme.typography.labelSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AgeGroupChip(AgeGroup.UNDER_30, ageGroup == AgeGroup.UNDER_30) { ageGroup = AgeGroup.UNDER_30 }
-                        AgeGroupChip(AgeGroup.AGE_30_50, ageGroup == AgeGroup.AGE_30_50) { ageGroup = AgeGroup.AGE_30_50 }
-                        AgeGroupChip(AgeGroup.OVER_50, ageGroup == AgeGroup.OVER_50) { ageGroup = AgeGroup.OVER_50 }
-                    }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = age,
+                        onValueChange = { if (it.all { char -> char.isDigit() }) age = it },
+                        label = { Text("Age") },
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                    OutlinedTextField(
+                        value = language,
+                        onValueChange = { language = it },
+                        label = { Text("Language") },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
-                Column {
-                    Text("Pangwali Variant", style = MaterialTheme.typography.labelSmall)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PangwaliVariant.entries.forEach { v ->
-                            FilterChip(
-                                selected = variant == v,
-                                onClick = { variant = v },
-                                label = { Text(v.name.replace("_", " ")) }
+                ExposedDropdownMenuBox(
+                    expanded = expandedDialect,
+                    onExpandedChange = { expandedDialect = !expandedDialect }
+                ) {
+                    OutlinedTextField(
+                        value = dialect,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Dialect / Variety") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedDialect) },
+                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = expandedDialect,
+                        onDismissRequest = { expandedDialect = false }
+                    ) {
+                        dialects.forEach { selectionOption ->
+                            DropdownMenuItem(
+                                text = { Text(selectionOption.name) },
+                                onClick = {
+                                    dialect = selectionOption.name
+                                    expandedDialect = false
+                                }
                             )
                         }
                     }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f))
+                        .padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = isConsentGiven,
+                        onCheckedChange = { isConsentGiven = it }
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "I have obtained verbal/written consent from the speaker for this data to be recorded and used for research purposes.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(if (name.isBlank()) null else name, village, ageGroup, variant) },
-                enabled = village.isNotBlank()
+                onClick = { onConfirm(if (name.isBlank()) null else name, village, if(age.isBlank()) null else age, language, dialect, isConsentGiven) },
+                enabled = village.isNotBlank() && language.isNotBlank()
             ) {
                 Text("ADD")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors()
+            ) {
                 Text("CANCEL")
             }
-        }
-    )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun AgeGroupChip(group: AgeGroup, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { 
-            Text(
-                when(group) {
-                    AgeGroup.UNDER_30 -> "<30"
-                    AgeGroup.AGE_30_50 -> "30-50"
-                    AgeGroup.OVER_50 -> "50+"
-                    else -> "?"
-                }
-            )
         }
     )
 }

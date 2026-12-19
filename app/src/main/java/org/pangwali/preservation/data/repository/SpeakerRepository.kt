@@ -11,15 +11,15 @@ class SpeakerRepository(private val speakerDao: SpeakerDao) {
     val allSpeakers: Flow<List<SpeakerEntity>> = speakerDao.getAllSpeakers()
     val speakerCount: Flow<Int> = speakerDao.getSpeakerCount()
     
-    private val _activeSpeakerId = MutableStateFlow<String?>(null)
-    val activeSpeakerId: StateFlow<String?> = _activeSpeakerId.asStateFlow()
+    private val _activeSpeakerUuid = MutableStateFlow<String?>(null)
+    val activeSpeakerUuid: StateFlow<String?> = _activeSpeakerUuid.asStateFlow()
 
-    fun setActiveSpeaker(id: String) {
-        _activeSpeakerId.value = id
+    fun setActiveSpeaker(uuid: String?) {
+        _activeSpeakerUuid.value = uuid
     }
 
-    suspend fun getSpeakerById(id: String): SpeakerEntity? {
-        return speakerDao.getSpeakerById(id)
+    suspend fun getSpeakerByUuid(uuid: String): SpeakerEntity? {
+        return speakerDao.getSpeakerByUuid(uuid)
     }
 
     suspend fun insertSpeaker(speaker: SpeakerEntity) {

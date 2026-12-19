@@ -19,25 +19,28 @@ import org.pangwali.preservation.data.db.RecordingEntity
 @Composable
 fun RecordingReviewScreen(
     recording: RecordingEntity,
-    onSave: () -> Unit,
+    onSave: (notes: String?) -> Unit,
     onDiscard: () -> Unit
 ) {
+    var notes by remember { mutableStateOf(recording.notes ?: "") }
+
     AlertDialog(
         onDismissRequest = { /* Force explicit action */ },
         title = { Text("Review Recording") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = recording.speakerId,
+                    text = "Recording Code: ${recording.recordingCode}",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                 )
                 Text(
-                    text = recording.category.name,
+                    text = "Category: ${recording.category.name}",
                     style = MaterialTheme.typography.labelSmall
                 )
                 
-                val durationMins = (recording.durationMs / 1000) / 60
-                val durationSecs = (recording.durationMs / 1000) % 60
+                val durationMs = recording.durationMs ?: 0L
+                val durationMins = (durationMs / 1000) / 60
+                val durationSecs = (durationMs / 1000) % 60
                 
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -56,11 +59,20 @@ fun RecordingReviewScreen(
                         )
                     }
                 }
+
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Session Notes / Quality Remarks") },
+                    placeholder = { Text("e.g. Background noise, speaker hesitant...") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3
+                )
             }
         },
         confirmButton = {
             Button(
-                onClick = onSave,
+                onClick = { onSave(notes.ifBlank { null }) },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
                 Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))

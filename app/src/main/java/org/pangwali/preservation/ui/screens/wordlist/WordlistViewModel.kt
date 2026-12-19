@@ -3,14 +3,16 @@ package org.pangwali.preservation.ui.screens.wordlist
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import org.pangwali.preservation.data.db.WordlistEntity
-import org.pangwali.preservation.data.repository.RecordingRepository
-import org.pangwali.preservation.data.db.RecordingDao
+import org.pangwali.preservation.data.repository.*
 import org.pangwali.preservation.data.db.WordlistDao
+import org.pangwali.preservation.data.db.RecordingType
+import org.pangwali.preservation.data.db.Dialect
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 import android.content.Context
@@ -19,7 +21,9 @@ import org.pangwali.preservation.utils.CsvParser
 
 class WordlistViewModel(
     private val wordlistDao: WordlistDao,
-    private val recordingRepository: RecordingRepository
+    private val recordingRepository: RecordingRepository,
+    private val speakerRepository: SpeakerRepository,
+    private val sessionRepository: SessionRepository
 ) : ViewModel() {
 
     val wordlist: StateFlow<List<WordlistEntity>> = wordlistDao.getAllWordlistItems()
@@ -28,10 +32,31 @@ class WordlistViewModel(
     private val _currentIndex = MutableStateFlow(0)
     val currentIndex = _currentIndex.asStateFlow()
 
-    fun importCsv(context: Context, uri: Uri) {
+    fun importCsv(context: Context, uri: Uri, dialect: Dialect = Dialect.OTHER) {
         viewModelScope.launch {
-            val newWords = CsvParser.parseWordlistCsv(context, uri)
+            val parseResult = CsvParser.detectAndParse(context, uri)
+            
+            // 1. Add to elicitation wordlist table from in-memory records (single-pass read)
+            val newWords = CsvParser.parseWordlistFromRecords(parseResult.records)
             newWords.forEach { wordlistDao.insertWordlistItem(it) }
+            
+            // 2. Add to master data (recordings table)
+            if (parseResult.type != CsvParser.DetectedType.UNKNOWN) {
+                val speakers = speakerRepository.allSpeakers.first()
+                val sessions = sessionRepository.allSessions.first()
+                
+                val targetSpeakerUuid = speakers.firstOrNull()?.uuid ?: "no-speaker-uuid"
+                val targetSessionUuid = sessions.firstOrNull()?.uuid ?: "no-session-uuid"
+
+                val recordings = CsvParser.mapToRecordingEntities(
+                    parseResult.records,
+                    parseResult.type,
+                    targetSessionUuid,
+                    targetSpeakerUuid,
+                    dialect
+                )
+                recordings.forEach { recordingRepository.insertRecording(it) }
+            }
         }
     }
 
@@ -47,7 +72,6 @@ class WordlistViewModel(
         }
     }
     
-    // Initial data seeding logic could go here
     fun seedInitialWords() {
         viewModelScope.launch {
             if (wordlist.value.isEmpty()) {

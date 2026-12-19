@@ -15,10 +15,6 @@ class PangwaliApp : Application() {
         if (audioDir?.exists() == false) {
             audioDir.mkdirs()
         }
-        val exportDir = getExternalFilesDir("exports")
-        if (exportDir?.exists() == false) {
-            exportDir.mkdirs()
-        }
     }
 
     companion object {

@@ -2,25 +2,26 @@ package org.pangwali.preservation.ui.screens.recording
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PromptRecordingScreen(
     onNavigateBack: () -> Unit,
+    onNavigateToRecording: (String, String) -> Unit,
     viewModel: PromptRecordingViewModel
 ) {
     val currentIndex by viewModel.currentIndex.collectAsState()
@@ -33,7 +34,7 @@ fun PromptRecordingScreen(
                 title = { Text("Elicitation Prompts") },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 }
             )
@@ -49,18 +50,35 @@ fun PromptRecordingScreen(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // Main Cue Card
+                var totalDragAmount by remember { mutableFloatStateOf(0f) }
+
+                // Main Cue Card (Swipeable left/right)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surface)
                         .border(1.dp, MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+                        .pointerInput(currentIndex) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { totalDragAmount = 0f },
+                                onHorizontalDrag = { _, dragAmount ->
+                                    totalDragAmount += dragAmount
+                                },
+                                onDragEnd = {
+                                    if (totalDragAmount < -40f) {
+                                        viewModel.nextPrompt()
+                                    } else if (totalDragAmount > 40f) {
+                                        viewModel.previousPrompt()
+                                    }
+                                }
+                            )
+                        }
                         .padding(20.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(currentPrompt.category.uppercase(), style = MaterialTheme.typography.labelSmall)
-                        Text(currentPrompt.hindiText, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text("${currentPrompt.sourceLanguage}: ${currentPrompt.category.uppercase()}", style = MaterialTheme.typography.labelSmall)
+                        Text(currentPrompt.text, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         HorizontalDivider()
                         Text("Concept: " + (currentPrompt.expectedSachConcept ?: "N/A"), style = MaterialTheme.typography.bodySmall)
                     }
@@ -83,7 +101,7 @@ fun PromptRecordingScreen(
                 
                 // Record Button
                 Button(
-                    onClick = { /* Navigate to recorder with this prompt */ },
+                    onClick = { onNavigateToRecording(currentPrompt.uuid, currentPrompt.text) },
                     modifier = Modifier.fillMaxWidth().height(56.dp)
                 ) {
                     Icon(Icons.Default.Mic, contentDescription = null)

@@ -11,7 +11,7 @@ object SpeakerFolderManager {
     fun createSpeakerFolderStructure(context: Context, speaker: SpeakerEntity): File? {
         return try {
             val baseDir = context.getExternalFilesDir("speakers") ?: context.filesDir
-            val speakerDir = File(baseDir, speaker.id)
+            val speakerDir = File(baseDir, speaker.speakerCode)
             
             if (!speakerDir.exists()) {
                 speakerDir.mkdirs()

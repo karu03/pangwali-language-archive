@@ -1,44 +1,44 @@
 package org.pangwali.preservation.ui.screens.wordlist
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import org.pangwali.preservation.data.db.WordlistEntity
-
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material.icons.filled.FileUpload
-import androidx.compose.ui.platform.LocalContext
+import org.pangwali.preservation.ui.screens.recording.RecordingContextViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WordlistScreen(
     onNavigateBack: () -> Unit,
     onNavigateToRecording: (String) -> Unit,
-    viewModel: WordlistViewModel
+    viewModel: WordlistViewModel,
+    contextViewModel: RecordingContextViewModel
 ) {
     val context = LocalContext.current
     val wordlist by viewModel.wordlist.collectAsState()
     val currentIndex by viewModel.currentIndex.collectAsState()
+    val activeDialect by contextViewModel.activeDialect.collectAsState()
 
     val csvPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
-        uri?.let { viewModel.importCsv(context, it) }
+        uri?.let { viewModel.importCsv(context, it, activeDialect) }
     }
 
     Scaffold(
@@ -48,7 +48,7 @@ fun WordlistScreen(
                 title = { Text("Wordlist Mode") },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
@@ -61,12 +61,28 @@ fun WordlistScreen(
     ) { paddingValues ->
         if (wordlist.isNotEmpty()) {
             val currentWord = wordlist[currentIndex]
+            var totalDragAmount by remember { mutableFloatStateOf(0f) }
             
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
-                    .padding(24.dp),
+                    .padding(24.dp)
+                    .pointerInput(currentIndex) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { totalDragAmount = 0f },
+                            onHorizontalDrag = { _, dragAmount ->
+                                totalDragAmount += dragAmount
+                            },
+                            onDragEnd = {
+                                if (totalDragAmount < -40f) {
+                                    viewModel.nextWord()
+                                } else if (totalDragAmount > 40f) {
+                                    viewModel.previousWord()
+                                }
+                            }
+                        )
+                    },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {

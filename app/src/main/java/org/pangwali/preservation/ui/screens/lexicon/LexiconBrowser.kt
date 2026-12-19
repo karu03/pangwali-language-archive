@@ -24,7 +24,7 @@ fun LexiconBrowser(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Pangwali Lexicon") },
+                title = { Text("BhasaSetu Lexicon") },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Back")
@@ -44,8 +44,8 @@ fun LexiconBrowser(
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(entry.pangwali, fontWeight = FontWeight.Bold)
-                        Text(entry.ipa, style = MaterialTheme.typography.bodySmall)
-                        Text(entry.english)
+                        Text(entry.ipa ?: "", style = MaterialTheme.typography.bodySmall)
+                        Text(entry.english ?: "")
                     }
                 }
             }

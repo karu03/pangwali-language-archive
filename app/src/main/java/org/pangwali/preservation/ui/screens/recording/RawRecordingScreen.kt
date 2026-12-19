@@ -11,7 +11,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -29,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import org.pangwali.preservation.data.db.DatasetCategory
+import org.pangwali.preservation.data.db.Dialect
+import org.pangwali.preservation.data.db.RecordingType
 import org.pangwali.preservation.ui.components.WaveformVisualizer
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -43,26 +44,32 @@ fun RawRecordingScreen(
     val isPaused by viewModel.isPaused.collectAsState()
     val timerMs by viewModel.timerMs.collectAsState()
     val amplitude by viewModel.amplitude.collectAsState()
+    val bitsPerSample by viewModel.bitsPerSample.collectAsState()
     val reviewRecording by viewModel.reviewRecording.collectAsState()
+    val isStarting by viewModel.isStarting.collectAsState()
+    val isFinalizing by viewModel.isFinalizing.collectAsState()
+    val recordingError by viewModel.recordingError.collectAsState()
     
+    val activePromptId by contextViewModel.activePromptId.collectAsState()
     val activePromptTitle by contextViewModel.activePromptTitle.collectAsState()
+    val activeCollectionId by contextViewModel.activeCollectionId.collectAsState()
+    val activeCardId by contextViewModel.activeCardId.collectAsState()
     val activeCategory by contextViewModel.activeCategory.collectAsState()
+    val activeRecordingType by contextViewModel.activeRecordingType.collectAsState()
+    val activeDialect by contextViewModel.activeDialect.collectAsState()
+    val activeProfile by contextViewModel.activeProfile.collectAsState()
     
     val speakers by viewModel.speakers.collectAsState()
-    val selectedSpeakerId by viewModel.selectedSpeakerId.collectAsState()
+    val selectedSpeakerUuid by viewModel.selectedSpeakerUuid.collectAsState()
 
-    var selectedCategory by remember { mutableStateOf(activeCategory) }
-    var showCategoryMenu by remember { mutableStateOf(false) }
     var showSpeakerMenu by remember { mutableStateOf(false) }
+    var showProfileMenu by remember { mutableStateOf(false) }
+    var showDialectMenu by remember { mutableStateOf(false) }
     
-    LaunchedEffect(activeCategory) {
-        selectedCategory = activeCategory
-    }
-    
-    // Auto-select first speaker if none selected
     LaunchedEffect(speakers) {
-        if (selectedSpeakerId == null && speakers.isNotEmpty()) {
-            viewModel.selectSpeaker(speakers.first().id)
+        if (selectedSpeakerUuid == null && speakers.isNotEmpty()) {
+            val targetSpeaker = speakers.maxByOrNull { it.createdAt } ?: speakers.first()
+            viewModel.selectSpeaker(targetSpeaker.uuid, contextViewModel)
         }
     }
 
@@ -77,7 +84,16 @@ fun RawRecordingScreen(
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (isGranted) {
-            selectedSpeakerId?.let { viewModel.startRecording(it, selectedCategory, activePromptTitle) }
+            selectedSpeakerUuid?.let { 
+                viewModel.startRecording(
+                    speakerUuid = it, 
+                    recordingType = activeRecordingType, 
+                    category = activeCategory, 
+                    title = activePromptTitle, 
+                    promptUuid = activePromptId, 
+                    dialect = activeDialect
+                ) 
+            }
         }
     }
 
@@ -87,7 +103,7 @@ fun RawRecordingScreen(
             TopAppBar(
                 title = { Text("Field Recorder", style = MaterialTheme.typography.titleMedium) },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(onClick = { onNavigateBack() }) {
                         Icon(Icons.Default.Close, contentDescription = "Close")
                     }
                 }
@@ -98,113 +114,152 @@ fun RawRecordingScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .padding(24.dp),
+                .padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // SPEAKER & CATEGORY INFO
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+            // SPEAKER PICKER
+            Surface(
+                onClick = { if (!isRecording) showSpeakerMenu = true },
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.padding(bottom = 16.dp)
             ) {
-                // SPEAKER PICKER
-                Surface(
-                    onClick = { if (!isRecording) showSpeakerMenu = true },
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.padding(bottom = 8.dp)
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = selectedSpeakerId ?: "Select Speaker",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                        )
-                        if (!isRecording) {
-                            Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                        }
-                    }
-                }
-                
-                DropdownMenu(expanded = showSpeakerMenu, onDismissRequest = { showSpeakerMenu = false }) {
-                    if (speakers.isEmpty()) {
-                        DropdownMenuItem(text = { Text("No speakers found") }, onClick = { showSpeakerMenu = false })
-                    }
-                    speakers.forEach { speaker ->
-                        DropdownMenuItem(
-                            text = { Text("${speaker.id} (${speaker.village})") },
-                            onClick = {
-                                viewModel.selectSpeaker(speaker.id)
-                                showSpeakerMenu = false
-                            }
-                        )
-                    }
-                }
-
-                if (activePromptTitle != null) {
+                    Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
+                    
+                    val selectedSpeaker = speakers.find { it.uuid == selectedSpeakerUuid }
                     Text(
-                        text = "PROMPT: $activePromptTitle",
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = selectedSpeaker?.speakerCode ?: "Select Speaker",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                     )
-                }
-                
-                Surface(
-                    onClick = { if (!isRecording) showCategoryMenu = true },
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                    modifier = Modifier.padding(top = 8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = selectedCategory.name.replace("_", " "),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = FontFamily.Monospace,
-                                letterSpacing = 1.sp
-                            ),
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        if (!isRecording) {
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                }
-                
-                DropdownMenu(
-                    expanded = showCategoryMenu,
-                    onDismissRequest = { showCategoryMenu = false }
-                ) {
-                    DatasetCategory.entries.filter { 
-                        it == DatasetCategory.RAW_CONVERSATION || 
-                        it == DatasetCategory.HINDI_PROMPT_RESPONSE || 
-                        it == DatasetCategory.FULL_ELICITATION ||
-                        it == DatasetCategory.STORYTELLING ||
-                        it == DatasetCategory.WORDLIST
-                    }.forEach { category ->
-                        DropdownMenuItem(
-                            text = { Text(category.name.replace("_", " ")) },
-                            onClick = {
-                                selectedCategory = category
-                                showCategoryMenu = false
-                            }
-                        )
+                    if (!isRecording) {
+                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
                     }
                 }
             }
+            
+            DropdownMenu(expanded = showSpeakerMenu, onDismissRequest = { showSpeakerMenu = false }) {
+                if (speakers.isEmpty()) {
+                    DropdownMenuItem(text = { Text("No speakers found") }, onClick = { showSpeakerMenu = false })
+                }
+                speakers.forEach { speaker ->
+                    DropdownMenuItem(
+                        text = { Text("${speaker.speakerCode} (${speaker.village})") },
+                        onClick = {
+                            viewModel.selectSpeaker(speaker.uuid, contextViewModel)
+                            showSpeakerMenu = false
+                        }
+                    )
+                }
+            }
 
-            Spacer(modifier = Modifier.height(48.dp))
+            // DIALECT SELECTOR
+            Text(
+                text = "RECORDING DIALECT",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+            
+            Surface(
+                onClick = { if (!isRecording) showDialectMenu = true },
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.padding(bottom = 16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
+                    
+                    Text(
+                        text = activeDialect.name,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                    if (!isRecording) {
+                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                    }
+                }
+            }
+            
+            DropdownMenu(expanded = showDialectMenu, onDismissRequest = { showDialectMenu = false }) {
+                Dialect.entries.forEach { dialect ->
+                    DropdownMenuItem(
+                        text = { Text(dialect.name) },
+                        onClick = {
+                            contextViewModel.setDialect(dialect)
+                            showDialectMenu = false
+                        }
+                    )
+                }
+            }
+
+            // PROFILE SELECTOR
+            Text(
+                text = "RECORDING PROFILE",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+            
+            Surface(
+                onClick = { if (!isRecording) showProfileMenu = true },
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.padding(bottom = 16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
+                    
+                    val profileLabel = when(activeProfile) {
+                        RecordingProfile.RAW -> "RAW"
+                        RecordingProfile.PROMPT -> "PROMPT"
+                        RecordingProfile.TRANSCRIBED -> "TRANSCRIBED"
+                    }
+                    
+                    Text(
+                        text = profileLabel,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                    if (!isRecording) {
+                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                    }
+                }
+            }
+            
+            DropdownMenu(expanded = showProfileMenu, onDismissRequest = { showProfileMenu = false }) {
+                RecordingProfile.entries.forEach { profile ->
+                    val label = when(profile) {
+                        RecordingProfile.RAW -> "RAW"
+                        RecordingProfile.PROMPT -> "PROMPT"
+                        RecordingProfile.TRANSCRIBED -> "TRANSCRIBED"
+                    }
+                    DropdownMenuItem(
+                        text = { Text(label) },
+                        onClick = {
+                            contextViewModel.setProfile(profile)
+                            showProfileMenu = false
+                        }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
 
             // TECHNICAL INFO
+            val bitLabel = if (bitsPerSample > 0) "$bitsPerSample-bit" else "Detecting..."
             Text(
-                text = "WAV / 48 kHz / Mono",
+                text = "WAV / 48 kHz / $bitLabel / Mono",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -214,7 +269,7 @@ fun RawRecordingScreen(
             val millis = (timerMs % 1000) / 10
             
             Text(
-                text = String.format("%02d:%02d.%02d", minutes, seconds, millis),
+                text = String.format(java.util.Locale.US, "%02d:%02d.%02d", minutes, seconds, millis),
                 style = MaterialTheme.typography.displayLarge.copy(
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Light
@@ -222,7 +277,23 @@ fun RawRecordingScreen(
                 color = if (isRecording && !isPaused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
             )
 
-            Spacer(modifier = Modifier.height(64.dp))
+            if (recordingError != null) {
+                Text(
+                    text = recordingError.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            } else if (isFinalizing) {
+                Text(
+                    text = "Finishing and saving the WAV file…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(48.dp))
 
             // WAVEFORM
             WaveformVisualizer(
@@ -268,7 +339,18 @@ fun RawRecordingScreen(
                                 ) == PackageManager.PERMISSION_GRANTED
                                 
                                 if (hasPermission) {
-                                    selectedSpeakerId?.let { viewModel.startRecording(it, selectedCategory, activePromptTitle) }
+                                    selectedSpeakerUuid?.let { 
+                                        viewModel.startRecording(
+                                            speakerUuid = it, 
+                                            recordingType = activeRecordingType, 
+                                            category = activeCategory, 
+                                            title = activePromptTitle, 
+                                            promptUuid = activePromptId,
+                                            collectionId = activeCollectionId,
+                                            cardId = activeCardId,
+                                            dialect = activeDialect
+                                        ) 
+                                    }
                                 } else {
                                     permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 }
@@ -276,10 +358,14 @@ fun RawRecordingScreen(
                             modifier = Modifier.size(80.dp),
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                            enabled = selectedSpeakerId != null,
+                            enabled = selectedSpeakerUuid != null && !isStarting && !isFinalizing,
                             contentPadding = PaddingValues(0.dp)
                         ) {
-                            Icon(Icons.Default.Mic, contentDescription = "Record", modifier = Modifier.size(32.dp))
+                            if (isStarting) {
+                                CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Default.Mic, contentDescription = "Record", modifier = Modifier.size(32.dp))
+                            }
                         }
                     }
                 }
@@ -295,7 +381,7 @@ fun RawRecordingScreen(
             
             Spacer(modifier = Modifier.height(32.dp))
             
-            if (!isRecording && selectedSpeakerId == null) {
+            if (!isRecording && selectedSpeakerUuid == null) {
                 Text(
                     "Please select or add a speaker first",
                     style = MaterialTheme.typography.labelSmall,
@@ -306,7 +392,7 @@ fun RawRecordingScreen(
             // CANCEL BUTTON
             if (isRecording) {
                 TextButton(
-                    onClick = { viewModel.discardReview() /* Or a specific cancel method */ },
+                    onClick = { viewModel.cancelActiveRecording() },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
                     Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -319,7 +405,7 @@ fun RawRecordingScreen(
         reviewRecording?.let { recording ->
             RecordingReviewScreen(
                 recording = recording,
-                onSave = { viewModel.saveReview() },
+                onSave = { notes -> viewModel.saveReview(notes) },
                 onDiscard = { viewModel.discardReview() }
             )
         }

@@ -72,22 +72,24 @@ fun RecordingsScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text("Speaker: ${rec.speakerId}", style = MaterialTheme.typography.bodySmall)
+                                    Text("ID: ${rec.recordingCode}", style = MaterialTheme.typography.bodySmall)
                                     Text(
                                         text = rec.category.name.replace("_", " "),
                                         style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.primary)
                                     )
                                 }
                                 
-                                val durationSecs = rec.durationMs / 1000.0
+                                val durationSecs = (rec.durationMs ?: 0L) / 1000.0
                                 Text("Duration: ${String.format(Locale.getDefault(), "%.1fs", durationSecs)}", style = MaterialTheme.typography.bodySmall)
                             }
                             
-                            IconButton(onClick = { viewModel.playRecording(rec.audioPath) }) {
-                                Icon(
-                                    imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
-                                    contentDescription = if (isPlaying) "Stop" else "Play"
-                                )
+                            rec.audioPath?.let { path ->
+                                IconButton(onClick = { viewModel.playRecording(path) }) {
+                                    Icon(
+                                        imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                        contentDescription = if (isPlaying) "Stop" else "Play"
+                                    )
+                                }
                             }
                         }
                     }

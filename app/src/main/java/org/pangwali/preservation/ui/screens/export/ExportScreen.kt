@@ -1,15 +1,22 @@
 package org.pangwali.preservation.ui.screens.export
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -22,6 +29,11 @@ fun ExportScreen(
 ) {
     val isExporting by viewModel.isExporting.collectAsState()
     val exportStatus by viewModel.exportStatus.collectAsState()
+    val appContext = LocalContext.current.applicationContext
+    val saveArchive = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) viewModel.generateExport(uri, appContext.contentResolver)
+    }
+    val suggestedName = remember { "Pangwali_Master_Dataset_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date())}.zip" }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -61,7 +73,7 @@ fun ExportScreen(
             Spacer(modifier = Modifier.height(8.dp))
             
             Text(
-                exportStatus ?: "This will package all recordings and metadata into a ZIP file for research and backup.",
+                exportStatus ?: "This packages recordings and research metadata into a ZIP. The ZIP is not encrypted; choose a storage location you control.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 24.dp),
@@ -74,7 +86,7 @@ fun ExportScreen(
                 CircularProgressIndicator()
             } else {
                 Button(
-                    onClick = { viewModel.generateExport() },
+                    onClick = { saveArchive.launch(suggestedName) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),

@@ -18,22 +18,29 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.pangwali.preservation.data.db.PromptEntity
+import org.pangwali.preservation.data.db.Dialect
+import org.pangwali.preservation.ui.screens.recording.RecordingContextViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PromptsScreen(
     onNavigateBack: () -> Unit,
     onNavigateToRecording: (String, String) -> Unit,
-    viewModel: PromptsViewModel
+    viewModel: PromptsViewModel,
+    contextViewModel: RecordingContextViewModel
 ) {
     val context = LocalContext.current
     val prompts by viewModel.prompts.collectAsState()
+    val activeDialect by contextViewModel.activeDialect.collectAsState()
+    
     var showAddDialog by remember { mutableStateOf(false) }
+    var expandedDialect by remember { mutableStateOf(false) }
+    val dialects = Dialect.entries
 
     val csvPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
-        uri?.let { viewModel.importCsv(context, it) }
+        uri?.let { viewModel.importCsv(context, it, activeDialect) }
     }
 
     Scaffold(
@@ -58,29 +65,77 @@ fun PromptsScreen(
             }
         }
     ) { paddingValues ->
-        if (prompts.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize().padding(paddingValues), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("No prompts available", style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Button(onClick = { csvPickerLauncher.launch("text/*") }) {
-                        Icon(Icons.Default.Upload, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("IMPORT CSV")
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+        ) {
+            // Dialect Selector at the top
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Current Session Dialect",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    ExposedDropdownMenuBox(
+                        expanded = expandedDialect,
+                        onExpandedChange = { expandedDialect = !expandedDialect }
+                    ) {
+                        OutlinedTextField(
+                            value = activeDialect.name,
+                            onValueChange = {},
+                            readOnly = true,
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedDialect) },
+                            modifier = Modifier.menuAnchor().fillMaxWidth(),
+                            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = expandedDialect,
+                            onDismissRequest = { expandedDialect = false }
+                        ) {
+                            dialects.forEach { selectionOption ->
+                                DropdownMenuItem(
+                                    text = { Text(selectionOption.name) },
+                                    onClick = {
+                                        contextViewModel.setDialect(selectionOption)
+                                        expandedDialect = false
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier.padding(paddingValues).fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(prompts) { prompt ->
-                    PromptItem(
-                        prompt = prompt,
-                        onRecord = { onNavigateToRecording(prompt.id, prompt.hindiText) }
-                    )
+
+            if (prompts.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("No prompts available", style = MaterialTheme.typography.titleMedium)
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Button(onClick = { csvPickerLauncher.launch("text/*") }) {
+                            Icon(Icons.Default.Upload, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("IMPORT CSV")
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(prompts) { prompt ->
+                        PromptItem(
+                            prompt = prompt,
+                            onRecord = { onNavigateToRecording(prompt.uuid, prompt.text) }
+                        )
+                    }
                 }
             }
         }
@@ -105,8 +160,8 @@ fun PromptItem(prompt: PromptEntity, onRecord: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = prompt.hindiText, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                Text(text = prompt.category, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Text(text = prompt.text, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                Text(text = "${prompt.sourceLanguage}: ${prompt.category}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
             IconButton(onClick = onRecord) {
                 Icon(Icons.Default.Mic, contentDescription = "Record Response", tint = MaterialTheme.colorScheme.primary)

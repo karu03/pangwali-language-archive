@@ -5,6 +5,7 @@ import org.pangwali.preservation.data.db.RecordingDao
 import org.pangwali.preservation.data.db.RecordingEntity
 import kotlinx.coroutines.flow.Flow
 
+
 class RecordingRepository(private val recordingDao: RecordingDao) {
     val allRecordings: Flow<List<RecordingEntity>> = recordingDao.getAllRecordings()
 
@@ -16,6 +17,10 @@ class RecordingRepository(private val recordingDao: RecordingDao) {
         recordingDao.deleteRecording(recording)
     }
 
+    suspend fun deleteRecordingByUuid(uuid: String) {
+        recordingDao.deleteRecordingByUuid(uuid)
+    }
+
     fun getTotalDurationMs(): Flow<Long?> {
         return recordingDao.getTotalDurationMs()
     }
@@ -24,7 +29,8 @@ class RecordingRepository(private val recordingDao: RecordingDao) {
         return recordingDao.getCountByCategory(category)
     }
 
-    fun getRecordingsBySpeaker(speakerId: String): Flow<List<RecordingEntity>> {
-        return recordingDao.getRecordingsBySpeaker(speakerId)
+    fun getRecordingsBySpeaker(speakerUuid: String): Flow<List<RecordingEntity>> {
+        return recordingDao.getRecordingsBySpeaker(speakerUuid)
     }
 }
+

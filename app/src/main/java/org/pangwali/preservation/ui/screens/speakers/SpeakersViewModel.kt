@@ -2,23 +2,25 @@ package org.pangwali.preservation.ui.screens.speakers
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import org.pangwali.preservation.data.db.AgeGroup
-import org.pangwali.preservation.data.db.PangwaliVariant
-import org.pangwali.preservation.data.db.SpeakerEntity
+import org.pangwali.preservation.data.ContributorManager
+import org.pangwali.preservation.data.db.*
 import org.pangwali.preservation.data.repository.SpeakerRepository
+import org.pangwali.preservation.data.repository.RecordingRepository
+import org.pangwali.preservation.data.repository.ConsentRepository
+import org.pangwali.preservation.data.settings.SettingsRepository
+import org.pangwali.preservation.utils.BhasaSetuIdGenerator
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.*
 
-import org.pangwali.preservation.data.db.RecordingEntity
-import org.pangwali.preservation.data.repository.RecordingRepository
-
 class SpeakersViewModel(
     private val speakerRepository: SpeakerRepository,
-    private val recordingRepository: RecordingRepository
+    private val recordingRepository: RecordingRepository,
+    private val consentRepository: ConsentRepository,
+    private val contributorManager: ContributorManager,
+    private val settingsRepository: SettingsRepository
 ) : ViewModel() {
 
     val speakers: StateFlow<List<SpeakerEntity>> = speakerRepository.allSpeakers
@@ -29,30 +31,51 @@ class SpeakersViewModel(
 
     fun addSpeaker(
         name: String?,
-        village: String,
-        ageGroup: AgeGroup,
-        variant: PangwaliVariant,
-        gender: String?,
-        consentGiven: Boolean
+        village: String?,
+        age: String?,
+        languageId: String = "pgg",
+        varietyId: String? = null,
+        gender: String? = null,
+        isConsentGiven: Boolean = true
     ) {
         viewModelScope.launch {
+            val contributor = contributorManager.currentContributor.value
+            val contributorUuid = contributor?.uuid
+            val contributorCode = contributor?.contributorCode ?: "UNKNOWN"
+            
             val count = speakers.value.size + 1
-            val id = "SPK_${String.format(Locale.getDefault(), "%03d", count)}"
+            val speakerCode = BhasaSetuIdGenerator.generateSpeakerId(contributorCode, count)
+            val speakerUuid = UUID.randomUUID().toString()
             
             val newSpeaker = SpeakerEntity(
-                id = id,
+                uuid = speakerUuid,
+                speakerCode = speakerCode,
+                contributorUuid = contributorUuid,
                 name = name,
-                nativeName = null,
-                isPrivate = true,
-                village = village,
-                ageGroup = ageGroup,
-                variant = variant,
+                nativeName = varietyId,
+                ageYears = age,
+                ageGroup = AgeGroup.UNKNOWN,
                 gender = gender,
-                consentGiven = consentGiven,
-                consentDate = if (consentGiven) System.currentTimeMillis().toString() else null,
-                notes = null
+                village = village,
+                notes = null,
+                isArchived = false
             )
+            
+            if (isConsentGiven) {
+                val consentUuid = UUID.randomUUID().toString()
+                val consent = ConsentEntity(
+                    uuid = consentUuid,
+                    speakerUuid = speakerUuid,
+                    scope = "Research, Archive, Public",
+                    method = "Digital",
+                    audioRecordingUuid = null,
+                    version = 1
+                )
+                consentRepository.insertConsent(consent)
+            }
+            
             speakerRepository.insertSpeaker(newSpeaker)
+            settingsRepository.setLastSelectedSpeakerUuid(speakerUuid)
         }
     }
 }
